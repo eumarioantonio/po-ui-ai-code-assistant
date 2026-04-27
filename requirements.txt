@@ -1,0 +1,16 @@
+truststore
+rank_bm25
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+langgraph
+langchain-anthropic
+langchain-openai
+langchain-google-genai
+slowapi
+python-dotenv
+pytest
+pytest-asyncio
+httpx
+ruff
