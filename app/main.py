@@ -7,9 +7,12 @@ application can be started with ``uvicorn app.main:app --reload``.
 
 from __future__ import annotations
 
-import truststore
+try:
+    import truststore
 
-truststore.inject_into_ssl()
+    truststore.inject_into_ssl()
+except ImportError:
+    pass  # truststore is optional — only needed behind corporate proxies
 
 from fastapi import FastAPI
 from slowapi import Limiter, _rate_limit_exceeded_handler

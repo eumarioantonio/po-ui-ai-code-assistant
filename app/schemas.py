@@ -7,6 +7,9 @@ answer. For now we keep the schema simple – streaming can be added later.
 
 from __future__ import annotations
 
+from typing import Literal
+from uuid import uuid4
+
 from pydantic import BaseModel, Field, validator
 
 
@@ -28,10 +31,18 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, description="User message")
     model: str = Field(..., description="LLM provider identifier")
     api_key: str = Field(..., description="Provider API key supplied by the user")
+    thread_id: str = Field(
+        default_factory=lambda: str(uuid4()),
+        description="Conversation thread ID — reuse the same ID to continue a multi-turn chat",
+    )
+    channel: Literal["dev_assistant", "customer_support"] = Field(
+        default="dev_assistant",
+        description="Delivery channel: 'dev_assistant' (Angular devs) or 'customer_support' (end-users)",
+    )
 
     @validator("model")
     def validate_model(cls, v: str) -> str:
-        allowed = {"openai", "anthropic", "google"}
+        allowed = {"openai", "anthropic", "google", "openrouter"}
         if v.lower() not in allowed:
             raise ValueError(f"model must be one of {sorted(allowed)}")
         return v.lower()

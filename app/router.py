@@ -26,7 +26,7 @@ from slowapi.util import get_remote_address
 
 from app.config import settings
 from app.schemas import ChatRequest, ChatResponse
-from app.services.chatbot import get_chatbot_response
+from app.services.chatbot import get_chatbot_response, get_full_response
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,28 @@ async def chat_endpoint(
             yield f"data: {error_data}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+@router.post("/chat/sync", response_model=ChatResponse)
+@limiter.limit("30/minute")
+async def chat_sync_endpoint(
+    request: Request,
+    payload: ChatRequest,
+    _: None = Depends(verify_api_key),
+) -> ChatResponse:
+    """Handle a chat request and return the full answer as a single JSON response.
+
+    Intended for clients that cannot consume SSE — primarily Google Chat
+    webhooks, which expect a complete ``ChatResponse`` payload in one shot.
+    """
+    try:
+        logger.info("sync chat request: model=%s thread=%s", payload.model, payload.thread_id)
+        answer = await get_full_response(payload)
+        logger.info("sync chat response ready")
+        return ChatResponse(answer=answer)
+    except RuntimeError as exc:
+        logger.exception("error processing sync chat request: %s", exc)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 __all__ = ["router"]
