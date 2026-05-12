@@ -30,6 +30,10 @@ class ChatRequest(BaseModel):
 
     message: str = Field(..., min_length=1, description="User message")
     model: str = Field(..., description="LLM provider identifier")
+    model_name: str | None = Field(
+        default=None,
+        description="Specific model name (e.g. 'claude-sonnet-4-20250514'). If omitted, uses provider default.",
+    )
     api_key: str = Field(..., description="Provider API key supplied by the user")
     thread_id: str = Field(
         default_factory=lambda: str(uuid4()),
@@ -48,6 +52,36 @@ class ChatRequest(BaseModel):
         return v.lower()
 
 
+class GoogleChatRequest(BaseModel):
+    """Payload para o endpoint /chat/sync (Google Chat).
+
+    Os campos ``model`` e ``api_key`` são opcionais. Se ausentes,
+    o router resolve a partir das variáveis de ambiente.
+    """
+
+    message: str = Field(..., min_length=1, description="Mensagem do usuário")
+    model: str | None = Field(
+        default=None,
+        description="Provedor LLM (opcional — usa env se ausente)",
+    )
+    model_name: str | None = Field(
+        default=None,
+        description="Nome específico do modelo (opcional — usa default do provedor se ausente)",
+    )
+    api_key: str | None = Field(
+        default=None,
+        description="Chave de API do provedor (opcional — usa env se ausente)",
+    )
+    thread_id: str = Field(
+        default_factory=lambda: str(uuid4()),
+        description="ID da thread de conversa",
+    )
+    channel: Literal["dev_assistant", "customer_support"] = Field(
+        default="dev_assistant",
+        description="Canal de entrega",
+    )
+
+
 class ChatResponse(BaseModel):
     """Response returned to the client.
 
@@ -60,4 +94,4 @@ class ChatResponse(BaseModel):
     answer: str = Field(..., description="LLM generated answer")
 
 
-__all__ = ["ChatRequest", "ChatResponse"]
+__all__ = ["ChatRequest", "ChatResponse", "GoogleChatRequest"]

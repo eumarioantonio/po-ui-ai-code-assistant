@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     # Default Google API key for local testing (optional – the client may send its own)
     GOOGLE_API_KEY: str = Field("", env="GOOGLE_API_KEY")
 
+    # Google Chat internal LLM — used by /chat/sync when client omits model/api_key
+    GOOGLE_CHAT_LLM_MODEL: str = Field("openrouter", env="GOOGLE_CHAT_LLM_MODEL")
+    GOOGLE_CHAT_LLM_API_KEY: str = Field("", env="GOOGLE_CHAT_LLM_API_KEY")
+
     # Rate‑limiting: maximum requests per minute per API key
     RATE_LIMIT_PER_MINUTE: int = Field(30, env="RATE_LIMIT_PER_MINUTE")
 

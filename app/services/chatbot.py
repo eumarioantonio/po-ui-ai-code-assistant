@@ -60,10 +60,10 @@ class _GraphEntry:
     checkpointer: MemorySaver
 
 
-_graph_registry: Dict[Tuple[str, str], _GraphEntry] = {}
+_graph_registry: Dict[Tuple[str, str, str | None], _GraphEntry] = {}
 
 
-def _build_compiled_graph(model: str, api_key: str) -> _GraphEntry:
+def _build_compiled_graph(model: str, api_key: str, model_name: str | None = None) -> _GraphEntry:
     """Instantiate and compile a ReAct LangGraph for the given provider.
 
     Parameters
@@ -72,8 +72,10 @@ def _build_compiled_graph(model: str, api_key: str) -> _GraphEntry:
         Provider identifier (``"openai"``, ``"anthropic"`` or ``"google"``).
     api_key:
         API key for the provider — used to build the LLM client.
+    model_name:
+        Optional specific model name override.
     """
-    llm = LLMFactory.build(model, api_key)
+    llm = LLMFactory.build(model, api_key, model_name=model_name)
     llm_with_tools = llm.bind_tools(TOOLS)
     checkpointer = MemorySaver()
 
@@ -145,11 +147,11 @@ def _build_compiled_graph(model: str, api_key: str) -> _GraphEntry:
     return _GraphEntry(compiled=compiled, checkpointer=checkpointer)
 
 
-def _get_compiled_graph(model: str, api_key: str) -> _GraphEntry:
+def _get_compiled_graph(model: str, api_key: str, model_name: str | None = None) -> _GraphEntry:
     """Return a cached ``_GraphEntry`` or build one on first access."""
-    key = (model, api_key)
+    key = (model, api_key, model_name)
     if key not in _graph_registry:
-        _graph_registry[key] = _build_compiled_graph(model, api_key)
+        _graph_registry[key] = _build_compiled_graph(model, api_key, model_name)
     return _graph_registry[key]
 
 
@@ -196,7 +198,7 @@ async def _run_graph(request: ChatRequest) -> str:
     str
         The final answer produced by the LLM.
     """
-    entry = _get_compiled_graph(request.model, request.api_key)
+    entry = _get_compiled_graph(request.model, request.api_key, request.model_name)
     compiled = entry.compiled
     config: Dict[str, Any] = {"configurable": {"thread_id": request.thread_id}}
 

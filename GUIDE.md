@@ -14,8 +14,8 @@ Frontend Angular (SSE)           Google Chat Webhook (JSON)
        │                                   │
        │  POST /chat                       │  POST /chat/sync
        │  Header: X-API-Key                │  Header: X-API-Key
-       │  Body: { message, model,          │  Body: { message, model,
-       │    api_key, thread_id, channel }  │    api_key, thread_id, channel }
+       │  Body: { message, model,          │  Body: { message }  ← model/api_key opcionais
+       │    api_key, thread_id, channel }  │    (fallback: env vars GOOGLE_CHAT_LLM_*)
        ▼                                   ▼
 ┌──────────────────────────────────────────────────────────┐
 │                 FastAPI  (app/main.py)                   │
@@ -23,7 +23,7 @@ Frontend Angular (SSE)           Google Chat Webhook (JSON)
 │  │             Router  (app/router.py)               │   │
 │  │  • verifica X-API-Key    • rate limit 30 req/min  │   │
 │  │  • /chat → StreamingResponse (SSE)                │   │
-│  │  • /chat/sync → ChatResponse  (JSON)              │   │
+│  │  • /chat/sync → _resolve_llm_config() → JSON     │   │
 │  └────────────────────┬──────────────────────────────┘   │
 │                       │                                  │
 │  ┌────────────────────▼──────────────────────────────┐   │
@@ -119,9 +119,11 @@ truststore.inject_into_ssl()   # ← injeta certs corporativos no Python
 Lê o arquivo `.env` e expõe um objeto `settings`:
 
 ```python
-settings.API_KEY               # chave que o cliente deve enviar no header X-API-Key
-settings.GOOGLE_API_KEY        # key padrão para testes locais
-settings.RATE_LIMIT_PER_MINUTE # padrão: 30
+settings.API_KEY                  # chave que o cliente deve enviar no header X-API-Key
+settings.GOOGLE_API_KEY           # key padrão para testes locais (legado)
+settings.GOOGLE_CHAT_LLM_MODEL   # provedor LLM para /chat/sync (default: "openrouter")
+settings.GOOGLE_CHAT_LLM_API_KEY # chave do provedor acima (obrigatória para /chat/sync sem BYOK)
+settings.RATE_LIMIT_PER_MINUTE   # padrão: 30
 ```
 
 ---
@@ -133,15 +135,24 @@ Define o que entra e o que sai dos endpoints:
 ```python
 class ChatRequest(BaseModel):
     message:   str      # "Como usar po-table?"
-    model:     str      # "google" | "openai" | "anthropic"
+    model:     str      # "google" | "openai" | "anthropic" | "openrouter"
     api_key:   str      # chave do LLM fornecida pelo usuário (BYOK)
     thread_id: str      # UUID gerado automaticamente — reutilize para multi-turno
+    channel:   Literal["dev_assistant", "customer_support"]  # padrão: dev_assistant
+
+class GoogleChatRequest(BaseModel):
+    message:   str            # obrigatório
+    model:     str | None     # opcional — fallback: GOOGLE_CHAT_LLM_MODEL
+    api_key:   str | None     # opcional — fallback: GOOGLE_CHAT_LLM_API_KEY
+    thread_id: str            # UUID gerado automaticamente
     channel:   Literal["dev_assistant", "customer_support"]  # padrão: dev_assistant
 
 class ChatResponse(BaseModel):
     answer: str         # resposta gerada pelo LLM
 ```
 
+> **`ChatRequest`** é usado pelo `/chat` (frontend Angular) — exige model e api_key.  
+> **`GoogleChatRequest`** é usado pelo `/chat/sync` (Google Chat) — model e api_key são opcionais, com fallback para variáveis de ambiente.  
 > **`thread_id`**: se o frontend repassar o mesmo `thread_id` em chamadas seguintes, o agente lembrará da conversa anterior.  
 > **`channel`**: escolhe qual system prompt será usado.
 
@@ -161,8 +172,21 @@ Pedido → autenticar → rate limit → get_chatbot_response() → StreamingRes
 #### `POST /chat/sync` — resposta única (JSON)
 Para o **Google Chat webhook** ou qualquer cliente que não consuma SSE. Retorna `{"answer": "..."}` em um único payload JSON.
 
+Usa `GoogleChatRequest` — campos `model` e `api_key` são **opcionais**:
+- Se omitidos, a função `_resolve_llm_config()` resolve via variáveis de ambiente (`GOOGLE_CHAT_LLM_MODEL` e `GOOGLE_CHAT_LLM_API_KEY`)
+- Se fornecidos, o cliente usa sua própria chave (BYOK)
+
 ```
-Pedido → autenticar → rate limit → get_full_response() → ChatResponse (JSON)
+Pedido → autenticar → rate limit → _resolve_llm_config() → get_full_response() → ChatResponse (JSON)
+```
+
+Exemplos de payload:
+```json
+// Mínimo (usa env vars)
+{"message": "O que é po-table?"}
+
+// BYOK (cliente fornece tudo)
+{"message": "O que é po-table?", "model": "openai", "api_key": "sk-..."}
 ```
 
 Se der erro dentro do agente:
@@ -390,11 +414,14 @@ python scripts/download_po_ui_docs.py
 ```env
 API_KEY=qualquer-chave-que-voce-inventar
 GOOGLE_API_KEY=AIzaSy...sua-chave-google
+GOOGLE_CHAT_LLM_MODEL=openrouter
+GOOGLE_CHAT_LLM_API_KEY=your-provider-key-here
 RATE_LIMIT_PER_MINUTE=30
 ```
 
 > **`API_KEY`** protege o servidor — o cliente envia no header `X-API-Key`.  
-> **`GOOGLE_API_KEY`** é usada pelo agente para chamar o Gemini.  
+> **`GOOGLE_API_KEY`** é usada pelo agente quando o cliente envia `model: "google"`.  
+> **`GOOGLE_CHAT_LLM_MODEL`** e **`GOOGLE_CHAT_LLM_API_KEY`** são usados pelo `/chat/sync` quando o cliente não envia model/api_key.  
 > Copie o modelo: `cp .env.example .env`
 
 ### Passo 2 — Criar ambiente virtual e instalar dependências
@@ -517,8 +544,9 @@ graph TD;
 | Adicionar nova tool ao agente | `app/tools/` + `app/services/chatbot.py` | Criar tool + adicionar em `TOOLS` |
 | Mudar para checkpointer persistente | `app/services/chatbot.py` | Trocar `MemorySaver` por `AsyncPostgresSaver` |
 | Mudar rate limit | `.env` | `RATE_LIMIT_PER_MINUTE` |
+| Mudar LLM padrão do /chat/sync | `.env` | `GOOGLE_CHAT_LLM_MODEL` e `GOOGLE_CHAT_LLM_API_KEY` |
 | Atualizar docs PO UI | terminal | `python scripts/download_po_ui_docs.py` |
-| Adicionar campo novo na requisição | `app/schemas.py` | Novo campo em `ChatRequest` |
+| Adicionar campo novo na requisição | `app/schemas.py` | Novo campo em `ChatRequest` ou `GoogleChatRequest` |
 
 ---
 

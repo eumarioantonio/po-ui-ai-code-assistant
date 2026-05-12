@@ -20,12 +20,13 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.config import settings
-from app.schemas import ChatRequest, ChatResponse
+from app.schemas import ChatRequest, ChatResponse, GoogleChatRequest
 from app.services.chatbot import get_chatbot_response, get_full_response
 
 logger = logging.getLogger(__name__)
@@ -81,22 +82,61 @@ async def chat_endpoint(
 @limiter.limit("30/minute")
 async def chat_sync_endpoint(
     request: Request,
-    payload: ChatRequest,
+    payload: GoogleChatRequest,
     _: None = Depends(verify_api_key),
 ) -> ChatResponse:
     """Handle a chat request and return the full answer as a single JSON response.
 
     Intended for clients that cannot consume SSE — primarily Google Chat
     webhooks, which expect a complete ``ChatResponse`` payload in one shot.
+
+    Fields ``model`` and ``api_key`` are optional in :class:`GoogleChatRequest`.
+    When absent they default to ``settings.GOOGLE_CHAT_LLM_MODEL`` and
+    ``settings.GOOGLE_CHAT_LLM_API_KEY`` respectively.
     """
+    chat_request = _resolve_llm_config(payload)
+
     try:
-        logger.info("sync chat request: model=%s thread=%s", payload.model, payload.thread_id)
-        answer = await get_full_response(payload)
+        logger.info("sync chat request: model=%s thread=%s", chat_request.model, chat_request.thread_id)
+        answer = await get_full_response(chat_request)
         logger.info("sync chat response ready")
         return ChatResponse(answer=answer)
     except RuntimeError as exc:
         logger.exception("error processing sync chat request: %s", exc)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+
+
+def _resolve_llm_config(payload: GoogleChatRequest) -> ChatRequest:
+    """Resolve model and api_key from client payload or environment fallback.
+
+    Priority: client-provided values > dedicated env vars (GOOGLE_CHAT_LLM_*).
+
+    Raises :class:`HTTPException` (422) if no api_key is available or if the
+    resolved model is invalid.
+    """
+    resolved_model = payload.model or settings.GOOGLE_CHAT_LLM_MODEL
+    resolved_api_key = payload.api_key or settings.GOOGLE_CHAT_LLM_API_KEY
+
+    if not resolved_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="api_key not provided and GOOGLE_CHAT_LLM_API_KEY env var is empty",
+        )
+
+    try:
+        return ChatRequest(
+            message=payload.message,
+            model=resolved_model,
+            model_name=payload.model_name,
+            api_key=resolved_api_key,
+            thread_id=payload.thread_id,
+            channel=payload.channel,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        )
 
 
 __all__ = ["router"]

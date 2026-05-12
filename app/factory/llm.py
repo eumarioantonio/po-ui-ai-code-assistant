@@ -50,15 +50,18 @@ class LLMFactory:
     """Factory for instantiating LangChain LLM clients."""
 
     @staticmethod
-    def build(model: str, api_key: str) -> BaseChatModel:
+    def build(model: str, api_key: str, model_name: str | None = None) -> BaseChatModel:
         """Instantiate the LangChain chat model for the given provider.
 
         Parameters
         ----------
         model:
-            Provider identifier — one of ``"openai"``, ``"anthropic"``, ``"google"``.
+            Provider identifier — one of ``"openai"``, ``"anthropic"``, ``"google"``, ``"openrouter"``.
         api_key:
             The API key supplied by the user for this provider.
+        model_name:
+            Optional override for the specific model. If ``None``, uses the
+            default from ``_REGISTRY``.
 
         Raises
         ------
@@ -70,15 +73,16 @@ class LLMFactory:
                 f"Unsupported model {model!r}. Expected one of {sorted(_REGISTRY)}."
             )
 
-        model_name, module_path, class_name, base_url = _REGISTRY[model]
+        default_model_name, module_path, class_name, base_url = _REGISTRY[model]
+        resolved_name = model_name or default_model_name
         module = importlib.import_module(module_path)
         cls = getattr(module, class_name)
 
-        kwargs: dict = {"model": model_name, "api_key": api_key, "temperature": 0.0}
+        kwargs: dict = {"model": resolved_name, "api_key": api_key, "temperature": 0.0}
         if base_url:
             kwargs["base_url"] = base_url
 
-        logger.debug("LLMFactory.build provider=%s model=%s", model, model_name)
+        logger.debug("LLMFactory.build provider=%s model=%s", model, resolved_name)
         return cls(**kwargs)
 
     @staticmethod

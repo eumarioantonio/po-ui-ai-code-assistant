@@ -1,0 +1,88 @@
+### Variáveis
+@baseUrl = http://localhost:8000
+@apiKey = YOUR_SERVER_API_KEY_HERE
+
+### ─────────────────────────────────────────────
+### POST /chat (SSE streaming)
+### ─────────────────────────────────────────────
+
+### Chat com OpenRouter (streaming)
+POST {{baseUrl}}/chat
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "message": "Como usar o po-table com paginação?",
+  "model": "openrouter",
+  "api_key": "YOUR_OPENROUTER_KEY_HERE"
+}
+
+### ─────────────────────────────────────────────
+### POST /chat/sync (JSON — Google Chat)
+### ─────────────────────────────────────────────
+
+### Sync — payload mínimo (usa env vars como fallback)
+POST {{baseUrl}}/chat/sync
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "message": "Quais componentes de formulário existem no PO UI?"
+}
+
+### Sync — payload completo (BYOK)
+POST {{baseUrl}}/chat/sync
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "message": "Explique o po-page-dynamic-table",
+  "model": "google",
+  "api_key": "AIzaSy-sua-chave-google",
+  "thread_id": "minha-thread-123",
+  "channel": "dev_assistant"
+}
+
+### Sync — canal customer_support
+POST {{baseUrl}}/chat/sync
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "message": "Como faço para alterar minha senha?",
+  "model": "google",
+  "api_key": "AIzaSy-sua-chave-google",
+  "channel": "customer_support"
+}
+
+### ─────────────────────────────────────────────
+### Cenários de erro
+### ─────────────────────────────────────────────
+
+### Erro 401 — API key inválida
+POST {{baseUrl}}/chat/sync
+Content-Type: application/json
+X-API-Key: chave-errada
+
+{
+  "message": "Teste"
+}
+
+### Erro 422 — model inválido
+POST {{baseUrl}}/chat/sync
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "message": "Teste",
+  "model": "provedor-inexistente"
+}
+
+### Erro 422 — mensagem vazia
+POST {{baseUrl}}/chat/sync
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "message": ""
+}

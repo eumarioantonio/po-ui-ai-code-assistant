@@ -7,6 +7,8 @@ application can be started with ``uvicorn app.main:app --reload``.
 
 from __future__ import annotations
 
+import logging
+
 try:
     import truststore
 
@@ -23,6 +25,8 @@ from app.router import router
 
 # Initialise the limiter – the same configuration is used in ``router.py``.
 limiter = Limiter(key_func=get_remote_address)
+
+logger = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
@@ -46,6 +50,15 @@ def create_app() -> FastAPI:
 
     # Include the API router.
     app.include_router(router)
+
+    # Warn if the internal LLM key for /chat/sync is not configured.
+    from app.config import settings
+
+    if not settings.GOOGLE_CHAT_LLM_API_KEY:
+        logger.warning(
+            "GOOGLE_CHAT_LLM_API_KEY não configurada. "
+            "O endpoint /chat/sync operará sem chave de API interna."
+        )
 
     return app
 

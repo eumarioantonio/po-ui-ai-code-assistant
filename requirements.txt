@@ -12,5 +12,6 @@ slowapi
 python-dotenv
 pytest
 pytest-asyncio
+hypothesis
 httpx
 ruff
